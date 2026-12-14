@@ -19,9 +19,9 @@ export class Stage {
 
   constructor(container: HTMLElement) {
     useMeterLogDepth();
-    const context = this.canvas.getContext('webgl2', { antialias: true });
+    this.scene.background = VOID;
+    const context = this.canvas.getContext('webgl2', { antialias: true, alpha: false });
     this.renderer = context && new WebGLRenderer({ canvas: this.canvas, context, logarithmicDepthBuffer: true });
-    this.renderer?.setClearColor(VOID);
     container.appendChild(this.canvas);
 
     // 0.1 m to 10 billion km: logarithmic depth keeps it all ordered.
@@ -56,7 +56,7 @@ export class Stage {
 
   render(): void {
     // Moving an iframe between displays can change DPR without a resize event.
-    if (this.renderer?.getPixelRatio() !== Math.min(window.devicePixelRatio, 2)) this.resize();
+    if (this.renderer && this.renderer.getPixelRatio() !== Math.min(window.devicePixelRatio, 2)) this.resize();
     this.renderer?.render(this.scene, this.active);
   }
 }

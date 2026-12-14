@@ -53,7 +53,7 @@ const mapView = new MapView(
   stage.chase,
 );
 
-let pendingLaunch: number | null = null;
+let pendingLaunch: { chapter: number; ready: boolean } | null = null;
 
 // Click the ground (chase view) to put the landing point designator there;
 // a drag still orbits the camera.
@@ -107,7 +107,7 @@ function openMenu(): void {
 /** Chapters picked from the menu fly from the nominal flight's state. */
 function flyFromMenu(i: number): void {
   showBusy('COMPUTING THE NOMINAL TRAJECTORY…');
-  pendingLaunch = i;
+  pendingLaunch = { chapter: i, ready: false };
 }
 
 function startChapter(i: number, start: Snapshot): void {
@@ -300,20 +300,26 @@ function frame(): void {
 }
 
 function update(dt: number): void {
-  // Give the busy screen a frame and let Escape cancel before computing the flight.
-  const launch = pendingLaunch;
   for (const cmd of input.drain()) {
     const previous = mode;
     command(cmd);
     if (mode !== previous || cmd === 'restart' || cmd === 'menu') break;
   }
-  if (launch !== null && pendingLaunch === launch) {
-    try {
-      startChapter(launch, nominal.start(launch));
-    } catch (e) {
-      openMenu();
-      notify('NOMINAL TRAJECTORY FAILED — SEE CONSOLE', 'warn');
-      console.error(e);
+  // Give the busy screen one painted frame (for both keyboard and mouse launches)
+  // and let Escape cancel before computing the nominal trajectory.
+  if (pendingLaunch) {
+    if (!pendingLaunch.ready) {
+      pendingLaunch.ready = true;
+    } else {
+      const launch = pendingLaunch.chapter;
+      pendingLaunch = null;
+      try {
+        startChapter(launch, nominal.start(launch));
+      } catch (e) {
+        openMenu();
+        notify('NOMINAL TRAJECTORY FAILED — SEE CONSOLE', 'warn');
+        console.error(e);
+      }
     }
   }
   if (mode === 'flying') fly(dt);

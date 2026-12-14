@@ -131,7 +131,11 @@ export class Audio {
     this.speaking = null;
     document.getElementById('caption')!.textContent = '';
     this.stopAlarm();
-    if (this.ctx) this.engine.gain.setValueAtTime(0, this.ctx.currentTime);
+    if (this.ctx) {
+      const t = this.ctx.currentTime;
+      this.engine.gain.cancelScheduledValues(t);
+      this.engine.gain.setValueAtTime(0, t);
+    }
   }
 
   private clip(id: string): Promise<AudioBuffer | null> {
