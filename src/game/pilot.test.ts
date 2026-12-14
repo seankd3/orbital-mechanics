@@ -206,6 +206,17 @@ describe('the controls around a burn', () => {
     expect(sim.warp).toBe(1);
   });
 
+  it('cancels a warp to the old countdown when a burn is moved', () => {
+    const sim = new Simulation();
+    const d = new Director(CHAPTERS[index('doi')], sim, nominal.start(index('doi')));
+    warpNext(d);
+    expect(d.replan(sim.met + 600)).toBe(true);
+    const countdown = d.nextEvent!;
+    fly(d, 1);
+    expect(sim.met).toBeLessThanOrEqual(countdown);
+    expect(sim.warpUntil).toBeNull();
+  });
+
   it('lifts off early on the ascent engine and ends the wait (costing the timing star)', () => {
     const sim = new Simulation();
     const d = new Director(CHAPTERS[index('ascent')], sim, nominal.start(index('ascent')));
@@ -307,6 +318,16 @@ describe('ways to fail', () => {
     fly(d, 1);
     expect(d.status).toBe('failed');
     expect(d.failure).toMatch(/ENTRY INTERFACE/);
+  });
+
+  it('treats a fast sideways pass inside the docking radius as a collision', () => {
+    const sim = new Simulation();
+    const chapter = CHAPTERS[index('rendezvous')];
+    const d = new Director({ ...chapter, phases: chapter.phases.slice(-1) }, sim, nominal.start(index('rendezvous')));
+    sim.lm.position.copy(sim.csm.position).x += 10;
+    sim.lm.velocity.copy(sim.csm.velocity).y += 3;
+    fly(d, 1);
+    expect(d.failure).toMatch(/COLLISION/);
   });
 
   it('calls a collision when the LM rams Columbia', () => {

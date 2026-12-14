@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { EARTH } from '../constants';
 import { EARTH_BODY, MOON_BODY } from './bodies';
 import { crossSoi, lunarPass, nextEvent, predictPath } from './coast';
+import { coastTo } from './burn';
 import { Orbit } from './orbit';
 
 const R0 = EARTH.radius + 185_000;
@@ -25,13 +26,16 @@ function firstCapture() {
 
 describe('patched-conic coast', () => {
   it('stops at the lunar SOI boundary and hands off to the Moon', () => {
-    const { arcs } = firstCapture();
+    const { pos, vel, arcs } = firstCapture();
     const [earthArc, moonArc] = arcs;
     expect(earthArc.end).toBe('soi-enter');
     const at = earthArc.orbit.stateAt(earthArc.t1);
     const d = at.distanceTo(MOON_BODY.positionAt(earthArc.t1));
     expect(Math.abs(d - MOON_BODY.soi)).toBeLessThan(5); // m
     expect(moonArc.t0).toBe(earthArc.t1);
+    const atBoundary = coastTo({ pos, vel, primary: EARTH_BODY, t: 0 }, earthArc.t1);
+    expect(atBoundary.primary.name).toBe('MOON');
+    expect(atBoundary.pos.length()).toBeCloseTo(MOON_BODY.soi, -1);
     expect(moonArc.orbit.closed).toBe(false);
   });
 

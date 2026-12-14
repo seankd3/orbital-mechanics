@@ -117,7 +117,7 @@ export class Director {
     const sim = this.sim;
     // Warp can't carry the flight past the next event: stop on it, as G does.
     const next = this.nextEvent;
-    if (sim.warpUntil === null && next !== null && next > sim.met && sim.met + sim.warp * dt > next) sim.warpUntil = next;
+    if (sim.warpUntil === null && next !== null && next > sim.met && sim.met + sim.warp * dt >= next) sim.warpUntil = next;
     const owns = !this.auto && p?.kind === 'pilot' && !!p.assist?.(this.ctx, dt, throttleInput);
     if (!this.auto) return owns;
     if (p?.kind === 'burn' && this.guide) {
@@ -207,6 +207,11 @@ export class Director {
   }
 
   private arm(m: Maneuver): void {
+    // A replanned ignition invalidates the countdown G was flying to.
+    if (this.sim.warpUntil !== null) {
+      this.sim.warpUntil = null;
+      this.sim.warp = 1;
+    }
     this.maneuver = m;
     this.guide = this.ctx.guide = new BurnGuide(m, stateOf(this.sim.ship, this.sim.primary, this.sim.met), this.sim.ship);
   }

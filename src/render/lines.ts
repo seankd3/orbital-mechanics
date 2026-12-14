@@ -5,7 +5,7 @@ import {
   InstancedInterleavedBuffer,
   InterleavedBufferAttribute,
   MaxEquation,
-  Vector2,
+  type WebGLRenderer,
   type BufferGeometry,
   type Color,
   type Object3D,
@@ -39,18 +39,6 @@ export interface Stroke {
    * it (grids, craters); `'solid'`: no foreshortening (rocks).
    */
   fade?: boolean | 'solid';
-}
-
-/** Device-pixel viewport, shared by every line material. */
-const resolution = new Vector2(1, 1);
-let pixelRatio = 1;
-const materials = new Set<VectorLineMaterial>();
-
-/** Call on resize: widths are specified in CSS pixels. */
-export function setLineResolution(cssWidth: number, cssHeight: number, dpr: number): void {
-  resolution.set(cssWidth * dpr, cssHeight * dpr);
-  pixelRatio = dpr;
-  for (const m of materials) m.linewidth = m.cssWidth * pixelRatio;
 }
 
 const PAD = '2.0'; // quad padding, device px (one each side) for the coverage falloff
@@ -132,13 +120,12 @@ export class VectorLineMaterial extends LineMaterial {
   readonly cssWidth: number;
 
   constructor({ color, width = 1.25, opacity = 1, dash, fade = false }: Stroke) {
-    super({ color: color.getHex(), linewidth: width * pixelRatio, worldUnits: false, dashed: !!dash });
+    super({ color: color.getHex(), linewidth: width, worldUnits: false, dashed: !!dash });
     this.cssWidth = width;
     this.opacity = opacity;
     if (dash) [this.dashSize, this.gapSize] = dash;
     if (fade) this.defines.USE_FEATURE_FADE = '';
     if (fade === 'solid') this.defines.FEATURE_FADE_SOLID = '';
-    this.uniforms.resolution.value = resolution; // shared: one resize updates all
     this.transparent = true;
     this.depthWrite = false;
     this.blending = CustomBlending;
@@ -148,7 +135,13 @@ export class VectorLineMaterial extends LineMaterial {
       shader.fragmentShader = FRAGMENT.reduce((src, [from, to]) => patch(src, from, to), shader.fragmentShader);
     };
     this.customProgramCacheKey = () => 'vector-line';
-    materials.add(this);
+  }
+
+  // LineSegments2 supplies CSS pixels. Coverage and stroke width both
+  // need device pixels, including when the LPD swaps materials.
+  override onBeforeRender(renderer: WebGLRenderer): void {
+    renderer.getDrawingBufferSize(this.resolution);
+    this.linewidth = this.cssWidth * renderer.getPixelRatio();
   }
 
   get fades(): boolean {

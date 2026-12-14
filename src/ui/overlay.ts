@@ -32,6 +32,10 @@ export function showMenu(campaign: Campaign, selected: number, onPick: (i: numbe
       <div class="keys">${cont}↑↓ SELECT · <b>ENTER</b> FLY · ${campaign.totalStars}/${CHAPTERS.length * 3} ★</div>
     </div>`;
   root().hidden = false;
+  const selectedRow = root().querySelector<HTMLElement>('.sel');
+  if (selectedRow && root().scrollHeight > root().clientHeight) {
+    root().scrollTop = selectedRow.offsetTop - (root().clientHeight - selectedRow.offsetHeight) / 2;
+  }
   root().querySelectorAll<HTMLElement>('li[data-i]').forEach((li) => {
     li.addEventListener('click', () => {
       const i = Number(li.dataset.i);

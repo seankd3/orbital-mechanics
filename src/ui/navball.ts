@@ -37,16 +37,18 @@ export class Navball {
 
   constructor(parent: HTMLElement) {
     const canvas = document.createElement('canvas');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = canvas.height = Math.round(SIZE * dpr);
     canvas.style.width = canvas.style.height = `${SIZE}px`;
     parent.appendChild(canvas);
     this.ctx = canvas.getContext('2d')!;
-    this.ctx.scale(dpr, dpr);
   }
 
   update(s: NavballState): void {
     const ctx = this.ctx;
+    const size = Math.round(SIZE * Math.min(window.devicePixelRatio, 2));
+    if (ctx.canvas.width !== size || ctx.canvas.height !== size) {
+      ctx.canvas.width = ctx.canvas.height = size;
+      ctx.scale(size / SIZE, size / SIZE);
+    }
     ctx.clearRect(0, 0, SIZE, SIZE);
     ctx.font = '9px ui-monospace, Menlo, Consolas, monospace';
     ctx.textAlign = 'center';

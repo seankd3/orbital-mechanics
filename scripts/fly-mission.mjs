@@ -58,7 +58,7 @@ const moments = {
 await shot('menu');
 await page.keyboard.press('Enter');
 await run(() => window.__game.update(0.016)); // drain the key
-await page.waitForTimeout(1500);
+await run(() => window.__game.update(0.016)); // start the pending chapter
 
 for (let ch = 0; ch < 9; ch++) {
   let s = await state();

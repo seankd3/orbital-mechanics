@@ -1,6 +1,5 @@
 import { OrthographicCamera, PerspectiveCamera, Scene, WebGLRenderer, type Camera } from 'three';
 import { useMeterLogDepth } from './depth';
-import { setLineResolution } from './lines';
 import { VOID } from './palette';
 
 /**
@@ -10,7 +9,8 @@ import { VOID } from './palette';
  */
 export class Stage {
   readonly scene = new Scene();
-  readonly renderer: WebGLRenderer;
+  readonly canvas = document.createElement('canvas');
+  readonly renderer: WebGLRenderer | null;
   readonly chase: PerspectiveCamera;
   readonly map: OrthographicCamera;
   active: Camera;
@@ -19,10 +19,10 @@ export class Stage {
 
   constructor(container: HTMLElement) {
     useMeterLogDepth();
-    this.renderer = new WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setClearColor(VOID);
-    container.appendChild(this.renderer.domElement);
+    const context = this.canvas.getContext('webgl2', { antialias: true });
+    this.renderer = context && new WebGLRenderer({ canvas: this.canvas, context, logarithmicDepthBuffer: true });
+    this.renderer?.setClearColor(VOID);
+    container.appendChild(this.canvas);
 
     // 0.1 m to 10 billion km: logarithmic depth keeps it all ordered.
     this.chase = new PerspectiveCamera(50, 1, 1e-7, 1e7);
@@ -30,10 +30,7 @@ export class Stage {
     this.active = this.chase;
     this.resize();
     window.addEventListener('resize', () => this.resize());
-  }
-
-  get canvas(): HTMLCanvasElement {
-    return this.renderer.domElement;
+    this.canvas.addEventListener('webglcontextrestored', () => this.resize());
   }
 
   setMapHalfHeight(h: number): void {
@@ -42,23 +39,24 @@ export class Stage {
   }
 
   resize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.renderer.setSize(w, h);
-    setLineResolution(w, h, this.renderer.getPixelRatio());
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    this.renderer?.setDrawingBufferSize(w, h, Math.min(window.devicePixelRatio, 2));
     this.chase.aspect = w / h;
     this.chase.updateProjectionMatrix();
     this.updateMap();
   }
 
   private updateMap(): void {
-    const aspect = window.innerWidth / window.innerHeight;
+    const aspect = this.chase.aspect;
     const h = this.mapHalfHeight;
     Object.assign(this.map, { top: h, bottom: -h, left: -h * aspect, right: h * aspect });
     this.map.updateProjectionMatrix();
   }
 
   render(): void {
-    this.renderer.render(this.scene, this.active);
+    // Moving an iframe between displays can change DPR without a resize event.
+    if (this.renderer?.getPixelRatio() !== Math.min(window.devicePixelRatio, 2)) this.resize();
+    this.renderer?.render(this.scene, this.active);
   }
 }

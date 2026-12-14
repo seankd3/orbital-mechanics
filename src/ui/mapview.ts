@@ -42,6 +42,7 @@ export class MapView {
       if (!this.active() || !this.nodeScreen) return;
       const onLabel = (e.target as HTMLElement).classList?.contains('node');
       if (onLabel || Math.hypot(e.clientX - this.nodeScreen.x, e.clientY - this.nodeScreen.y) < GRAB_PX) {
+        canvas.setPointerCapture(e.pointerId);
         this.drag = true;
         e.preventDefault();
       }
@@ -53,10 +54,17 @@ export class MapView {
       if (this.drag) this.pendingTig = this.tigAt(e.clientX, e.clientY);
     });
     window.addEventListener('pointerup', () => {
-      if (this.drag && this.pendingTig !== null) this.getDirector()?.replan(this.pendingTig);
-      this.drag = false;
-      this.pendingTig = null;
+      if (this.active() && this.drag && this.pendingTig !== null) this.getDirector()?.replan(this.pendingTig);
+      this.cancelDrag();
     });
+    canvas.addEventListener('lostpointercapture', () => this.cancelDrag());
+    window.addEventListener('blur', () => this.cancelDrag());
+  }
+
+  cancelDrag(): void {
+    this.drag = false;
+    this.pendingTig = null;
+    this.canvas.style.cursor = '';
   }
 
   private nearNode(e: PointerEvent): boolean {
@@ -82,6 +90,7 @@ export class MapView {
     L.begin();
     this.nodeScreen = null;
     if (!this.active()) {
+      if (this.drag) this.cancelDrag();
       // Chase view: bracket the partner craft when it's close enough to matter.
       const rel = sim.relative();
       if (this.chase() && rel && rel.range < 50_000) {

@@ -168,6 +168,7 @@ function apoapsisDv(s: FlightState, rA: number): number {
  */
 export function solveTli(now: FlightState, engine: Engine, earliest = now.t + 300): Maneuver | null {
   const period = Orbit.fromState(now.pos, now.vel, now.primary.mu, now.t).period;
+  if (!Number.isFinite(period)) return null;
   // Size the burn once with the finite-burn model (a long S-IVB burn loses a
   // lot to gravity); a circular parking orbit makes that size TIG-independent.
   const apogee: Measure = (p) => Orbit.fromState(p.cutoff.pos, p.cutoff.vel, p.cutoff.primary.mu).apoapsis;
@@ -236,6 +237,7 @@ export function solveOppositeApsis(now: FlightState, engine: Engine, tig: number
 /** Trans-Earth injection: a prograde burn whose window puts entry in the corridor. */
 export function solveTei(now: FlightState, engine: Engine, earliest = now.t + 300): Maneuver | null {
   const period = Orbit.fromState(now.pos, now.vel, now.primary.mu, now.t).period;
+  if (!Number.isFinite(period)) return null;
   const f = (tig: number) => {
     const p = predictBurn(now, engine, { tig, prograde: TARGET.teiDeltaV, normal: 0, radial: 0 }, HORIZON);
     const arc = earthArc(p.arcs);
@@ -269,6 +271,7 @@ export function solveIntercept(
   earliest = chaser.t + 120,
 ): { tpi: Maneuver; arrival: number; brakingDv: number } | null {
   const period = Orbit.fromState(chaser.pos, chaser.vel, chaser.primary.mu, chaser.t).period;
+  if (!Number.isFinite(period)) return null;
   let best: { tpi: Maneuver; arrival: number; brakingDv: number; cost: number } | null = null;
   // The lower orbit gains on the target each revolution; look a few ahead.
   for (let tig = earliest; tig < earliest + 3 * period; tig += 20) {

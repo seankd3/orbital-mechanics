@@ -28,8 +28,13 @@ html, body {
 }
 
 #app, #app canvas { position: fixed; inset: 0; display: block; }
+#app canvas { width: 100%; height: 100%; }
+#display {
+  position: absolute; inset: 0; z-index: 2; display: grid; place-items: center;
+  background: var(--bg); color: var(--plan); pointer-events: auto; text-align: center;
+}
 #ui { position: fixed; inset: 0; pointer-events: none; }
-#ui.menu .top, #ui.menu .instruments, #ui.menu .card, #ui.menu .hint, #ui.menu #toasts { display: none; }
+#ui.menu .top, #ui.menu .instruments, #ui.menu .card, #ui.menu .hint, #ui.menu #messages { display: none; }
 [hidden] { display: none !important; }
 
 .k { color: var(--dim); }
@@ -95,10 +100,15 @@ b { font-weight: 500; }
 .bar.low i { background: var(--warn); }
 
 /* --- toasts, hint, labels ----------------------------------------------- */
-#toasts {
+#messages {
   position: absolute; left: 50%; bottom: 236px; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  text-align: center;
 }
+#toasts { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#caption:empty { display: none; }
+#caption { margin-top: 4px; }
+#ui:has(#overlay:not([hidden])) #messages { bottom: 5%; z-index: 1; }
+#ui:has(#overlay:not([hidden])) #toasts { display: none; }
 .toast { padding: 3px 12px; letter-spacing: 0.16em; font-size: 11px; background: var(--panel); transition: opacity 0.6s; }
 .toast.good { color: var(--track); }
 .toast.warn { color: var(--plan); }
@@ -106,7 +116,7 @@ b { font-weight: 500; }
 .toast.fade { opacity: 0; }
 .hint { position: absolute; left: 20px; bottom: 16px; color: var(--dim); font-size: 10px; letter-spacing: 0.2em; }
 
-.labels { position: absolute; inset: 0; }
+.labels { position: absolute; inset: 0; z-index: -1; }
 .label {
   position: absolute; left: 0; top: 0; white-space: nowrap;
   font-size: 10px; letter-spacing: 0.12em; color: var(--dim);
@@ -137,7 +147,7 @@ b { font-weight: 500; }
 /* --- overlay: menu, debrief, abort -------------------------------------- */
 #overlay {
   position: absolute; inset: 0; pointer-events: auto;
-  display: flex; align-items: center; justify-content: center;
+  display: flex; align-items: safe center; justify-content: center; overflow-y: auto;
   background: radial-gradient(ellipse at center, rgba(3, 5, 6, 0.55), rgba(3, 5, 6, 0.92));
 }
 .panel { width: min(560px, calc(100vw - 32px)); }
@@ -158,11 +168,22 @@ b { font-weight: 500; }
 .keys { color: var(--dim); font-size: 10px; letter-spacing: 0.2em; }
 .keys b { color: var(--ink); }
 .stars-big { font-size: 34px; letter-spacing: 0.3em; color: var(--plan); margin: 10px 0 14px; }
-.stars-big .off { color: var(--faint); }
+.stars .off, .stars-big .off { color: var(--faint); }
 .result { border-top: 1px solid var(--line); margin-bottom: 20px; }
 .result .row { padding: 6px 0; border-bottom: 1px solid var(--line); margin: 0; }
 .panel.abort h2 { color: var(--warn); }
 .panel .note { color: var(--dim); font-size: 11px; margin: -8px 0 18px; text-transform: none; letter-spacing: 0.02em; }
+
+/* Keep the key card clear of the orbit readout on laptop displays. */
+@media (max-width: 1400px) and (min-height: 660px) {
+  #help { bottom: 176px; }
+}
+
+@media (max-height: 800px) {
+  .chapters li { padding-block: 5px; }
+  .menu .panel .lead { margin-block: 8px 14px; }
+  .chapters { margin-bottom: 12px; }
+}
 
 @media (max-width: 900px) {
   .top { grid-template-columns: 1fr; gap: 6px; }

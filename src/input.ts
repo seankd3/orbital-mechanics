@@ -40,18 +40,25 @@ const COMMANDS: Record<string, Command> = {
 export class Input {
   private readonly held = new Set<string>();
   private queue: Command[] = [];
-  onFirstKey: (() => void) | null = null;
-
-  constructor() {
+  constructor(onGesture: () => void) {
+    window.addEventListener('pointerdown', onGesture);
     window.addEventListener('keydown', (e) => {
-      this.onFirstKey?.();
+      if (e.metaKey || e.altKey) return;
+      if (!e.repeat) onGesture();
       if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Backspace') e.preventDefault();
+      if (e.repeat) return;
       this.held.add(e.code);
       const cmd = COMMANDS[e.code];
-      if (cmd && !e.repeat) this.queue.push(cmd);
+      if (cmd) this.queue.push(cmd);
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
-    window.addEventListener('blur', () => this.held.clear());
+    window.addEventListener('blur', () => this.reset());
+    document.addEventListener('visibilitychange', () => this.reset());
+  }
+
+  reset(): void {
+    this.held.clear();
+    this.queue = [];
   }
 
   /** Commands pressed since the last call. */

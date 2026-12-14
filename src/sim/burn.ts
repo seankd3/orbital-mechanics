@@ -55,10 +55,14 @@ export function coastTo(s: FlightState, t: number): FlightState {
   for (let guard = 0; guard < 8 && now < t; guard++) {
     const orbit = Orbit.fromState(pos, vel, primary.mu, now);
     const ev = nextEvent(orbit, primary, now, t);
-    const stop = ev && (ev.kind === 'soi-enter' || ev.kind === 'soi-exit') ? ev.t : t;
-    orbit.stateAt(stop, pos, vel);
-    now = stop;
-    if (stop < t && ev) primary = crossSoi(ev.kind as 'soi-enter' | 'soi-exit', pos, vel, stop);
+    if (ev?.kind === 'soi-enter' || ev?.kind === 'soi-exit') {
+      now = ev.t;
+      orbit.stateAt(now, pos, vel);
+      primary = crossSoi(ev.kind, pos, vel, now);
+    } else {
+      orbit.stateAt(t, pos, vel);
+      break;
+    }
   }
   return { primary, pos, vel, t: Math.max(now, t) };
 }

@@ -37,7 +37,7 @@ export class CameraRig {
         canvas.setPointerCapture(e.pointerId);
       }
     });
-    canvas.addEventListener('pointerup', () => (this.dragging = false));
+    canvas.addEventListener('lostpointercapture', () => (this.dragging = false));
     canvas.addEventListener('pointermove', (e) => {
       if (!this.dragging) return;
       this.az -= e.movementX * 0.006;
@@ -56,12 +56,14 @@ export class CameraRig {
   }
 
   setMode(mode: 'chase' | 'map'): void {
+    this.dragging = false;
     this.mode = mode;
     this.stage.active = mode === 'chase' ? this.stage.chase : this.stage.map;
   }
 
   /** Back to the default framing: behind and above, `dist` meters out. */
   resetChase(dist = 90): void {
+    this.prox = false;
     this.az = 0.55;
     this.el = 0.28;
     this.dist = dist;

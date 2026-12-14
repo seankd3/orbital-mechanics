@@ -232,8 +232,8 @@ export const RENDEZVOUS: Chapter = {
       done: (ctx) => {
         const sim = ctx.sim;
         const rel = sim.relative();
-        if (!rel || rel.range > CAPTURE_RANGE || -rel.rangeRate >= CAPTURE_SPEED) return false;
-        ctx.memo.contact = Math.max(0, -rel.rangeRate);
+        if (!rel || rel.range > CAPTURE_RANGE) return false;
+        ctx.memo.contact = rel.vel.length();
         ctx.memo.rcsUsed = 1 - sim.lm.rcsFuel / ctx.memo.rcs0;
         sim.translation = { x: 0, y: 0, z: 0 };
         sim.dock(true);
@@ -252,8 +252,8 @@ export const RENDEZVOUS: Chapter = {
   ],
   failed: (ctx) => {
     const rel = ctx.sim.relative();
-    if (ctx.memo.prox && rel && rel.range < CAPTURE_RANGE && -rel.rangeRate >= CAPTURE_SPEED) {
-      return `COLLISION AT ${speed(-rel.rangeRate, 1)} — DOCKING PROBE DAMAGED`;
+    if (ctx.memo.prox && rel && rel.range <= CAPTURE_RANGE && rel.vel.length() >= CAPTURE_SPEED) {
+      return `COLLISION AT ${speed(rel.vel.length(), 1)} — DOCKING PROBE DAMAGED`;
     }
     return null;
   },

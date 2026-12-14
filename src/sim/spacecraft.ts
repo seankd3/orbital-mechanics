@@ -121,31 +121,26 @@ export class Spacecraft {
     return new Vector3(x, y, z).applyQuaternion(this.quaternion);
   }
 
-  get thrustAccel(): Vector3 {
-    if (!this.firing) return new Vector3();
-    return this.forward.multiplyScalar((this.stage.thrust * this.throttle) / this.mass);
-  }
-
-  get rcsAccel(): Vector3 {
-    if (this.rcsFuel <= 0 || this.rcsCommand.lengthSq() < 1e-6) return new Vector3();
-    return this.rcsCommand
-      .clone()
-      .clampLength(0, 1)
-      .applyQuaternion(this.quaternion)
-      .multiplyScalar(this.spec.rcsThrust / this.mass);
-  }
-
-  /** Burn propellant for dt seconds at the current commands. */
-  consume(dt: number): void {
+  /** Average acceleration over this step, limited by the impulse left in each tank. */
+  fireThrusters(dt: number): Vector3 {
+    const push = new Vector3();
+    if (dt <= 0) return push;
+    const mass = this.mass;
     if (this.firing) {
-      const mdot = (this.stage.thrust * this.throttle) / this.exhaustVelocity;
-      this.fuels[this.stagesDropped] = Math.max(0, this.fuel - mdot * dt);
+      const used = Math.min(this.fuel, (this.stage.thrust * this.throttle * dt) / this.exhaustVelocity);
+      this.fuels[this.stagesDropped] -= used;
+      push.copy(this.forward).multiplyScalar((used * this.exhaustVelocity) / (mass * dt));
+      this.burnDv.addScaledVector(push, dt);
     }
     const rcs = Math.min(1, this.rcsCommand.length());
-    if (rcs > 1e-3 && this.rcsFuel > 0) {
-      const mdot = (this.spec.rcsThrust * rcs) / (this.spec.rcsIsp * G0);
-      this.rcsFuel = Math.max(0, this.rcsFuel - mdot * dt);
+    if (rcs > 0 && this.rcsFuel > 0) {
+      const ve = this.spec.rcsIsp * G0;
+      const used = Math.min(this.rcsFuel, (this.spec.rcsThrust * rcs * dt) / ve);
+      this.rcsFuel -= used;
+      const dir = this.rcsCommand.clone().normalize().applyQuaternion(this.quaternion);
+      push.addScaledVector(dir, (used * ve) / (mass * dt));
     }
+    return push;
   }
 
   /** Manual stick: accelerate body rates; SAS damps them when released. */
