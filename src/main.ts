@@ -5,6 +5,7 @@ import { Campaign } from './game/campaign';
 import { CHAPTERS } from './game/chapters';
 import { Director } from './game/director';
 import { launchSnapshot, NominalFlight } from './game/nominal';
+import { say } from './game/voice';
 import { Input, type Command } from './input';
 import { CameraRig } from './render/camera';
 import { pickSphere } from './render/pick';
@@ -34,7 +35,7 @@ const rig = new CameraRig(stage);
 const hud = new Hud();
 const navball = new Navball(document.getElementById('navball')!);
 const audio = new Audio();
-const input = new Input();
+const input = new Input(() => audio.init());
 const campaign = new Campaign();
 const nominal = new NominalFlight();
 
@@ -52,12 +53,13 @@ const mapView = new MapView(
   stage.chase,
 );
 
-input.onFirstKey = () => audio.init();
+let pendingLaunch: { chapter: number; ready: boolean } | null = null;
 
 // Click the ground (chase view) to put the landing point designator there;
 // a drag still orbits the camera.
 let press: { x: number; y: number } | null = null;
 stage.canvas.addEventListener('pointerdown', (e) => (press = { x: e.clientX, y: e.clientY }));
+stage.canvas.addEventListener('lostpointercapture', () => (press = null));
 stage.canvas.addEventListener('pointerup', (e) => {
   const click = press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5;
   press = null;
@@ -74,12 +76,29 @@ renderHelp();
 
 function setMode(m: Mode): void {
   mode = m;
+  document.getElementById('help')!.hidden = true;
   document.getElementById('ui')!.classList.toggle('menu', m === 'menu');
 }
 
+function resetFlight(): void {
+  pendingLaunch = null;
+  input.reset();
+  press = null;
+  mapView.cancelDrag();
+  rig.setMode('chase');
+  rig.focus = 'auto';
+  rig.mapZoom = 1;
+  holdCue = false;
+  audio.reset();
+  hud.reset();
+  document.getElementById('toasts')!.replaceChildren();
+}
+
 function openMenu(): void {
+  resetFlight();
   setMode('menu');
   director = null;
+  sim.ship.throttle = 0;
   sim.warp = 1;
   sim.warpUntil = null;
   showMenu(campaign, menuSel, (i) => ((menuSel = i), flyFromMenu(i)));
@@ -88,24 +107,15 @@ function openMenu(): void {
 /** Chapters picked from the menu fly from the nominal flight's state. */
 function flyFromMenu(i: number): void {
   showBusy('COMPUTING THE NOMINAL TRAJECTORY…');
-  setTimeout(() => {
-    try {
-      startChapter(i, nominal.start(i));
-    } catch (e) {
-      openMenu();
-      notify('NOMINAL TRAJECTORY FAILED — SEE CONSOLE', 'warn');
-      throw e;
-    }
-  }, 30);
+  pendingLaunch = { chapter: i, ready: false };
 }
 
 function startChapter(i: number, start: Snapshot): void {
+  resetFlight();
   chapter = i;
   director = new Director(CHAPTERS[i], sim, start);
   setMode('flying');
-  holdCue = false;
   hideOverlay();
-  rig.setMode('chase');
   rig.resetChase(sim.activeId === 'lm' ? 45 : 70);
   lastActive = sim.activeId;
   campaign.setResume(i, start);
@@ -114,17 +124,16 @@ function startChapter(i: number, start: Snapshot): void {
 
 function drain(): void {
   for (const e of sim.events) {
-    notify(e.text, e.tone);
+    if (e.voice) audio.voice(e.voice, e.text, e.tone);
+    else notify(e.text, e.tone);
     if (e.tone === 'good') audio.chime();
-    if (e.voice) audio.voice(e.voice);
   }
   sim.events.length = 0;
 }
 
 function finishChapter(d: Director): void {
-  campaign.record(chapter, d.grade!.stars);
   const last = chapter === CHAPTERS.length - 1;
-  campaign.setResume(chapter + 1, last ? null : sim.snapshot());
+  campaign.record(chapter, d.grade!.stars, last ? null : sim.snapshot());
   setMode('debrief');
   showDebrief(chapter, d.grade!, d.ctx.usedAuto, last);
 }
@@ -132,7 +141,9 @@ function finishChapter(d: Director): void {
 // --- commands ------------------------------------------------------------------
 
 function command(cmd: Command): void {
+  if (cmd === 'menu') return openMenu();
   if (mode === 'menu') {
+    if (pendingLaunch !== null) return;
     if (cmd === 'up') menuSel = Math.max(0, menuSel - 1);
     if (cmd === 'down') menuSel = Math.min(campaign.data.unlocked, menuSel + 1);
     if (cmd === 'up' || cmd === 'down') openMenu();
@@ -141,8 +152,7 @@ function command(cmd: Command): void {
     if (cmd === 'continue' && resume) startChapter(resume.chapter, resume.start);
     return;
   }
-  if (cmd === 'menu') return openMenu();
-  if (cmd === 'help') {
+  if (cmd === 'help' && mode === 'flying') {
     const help = document.getElementById('help')!;
     help.hidden = !help.hidden;
     return;
@@ -152,7 +162,8 @@ function command(cmd: Command): void {
       if (chapter === CHAPTERS.length - 1) {
         setMode('finale');
         showFinale(campaign);
-        audio.voice('big-board'); // JFK's goal on the Mission Control big board: accomplished
+        say(sim, 'big-board');
+        drain(); // JFK's goal on the Mission Control big board: accomplished
       } else startChapter(chapter + 1, sim.snapshot());
     }
     if (cmd === 'restart' && director) startChapter(chapter, director.start);
@@ -168,6 +179,7 @@ function command(cmd: Command): void {
   }
   if (!director) return;
   const ship = sim.ship;
+  if (cmd === 'throttle-full' || cmd === 'throttle-cut') director.auto = false;
   switch (cmd) {
     case 'restart': return startChapter(chapter, director.start);
     case 'throttle-full': ship.throttle = 1; break;
@@ -263,7 +275,8 @@ function fly(dt: number): void {
 function predict(): Paths {
   const now = stateOf(sim.ship, sim.primary, sim.met);
   const landedOrLow = sim.ship.landed || sim.inAtmosphere;
-  const current = landedOrLow ? null : predictCoast(now, HORIZON);
+  const map = rig.mode === 'map';
+  const current = map && !landedOrLow ? predictCoast(now, HORIZON) : null;
   let plan = null;
   const g = director?.status === 'flying' ? director.guide : null;
   if (g && g.phase !== 'done' && director?.maneuver) {
@@ -274,7 +287,7 @@ function predict(): Paths {
     }
   }
   const other = sim.other;
-  const partner = other && !other.landed ? predictCoast(stateOf(other, sim.primary, sim.met), sim.orbit.closed ? sim.orbit.period : 7200) : null;
+  const partner = map && other && !other.landed ? predictCoast(stateOf(other, sim.primary, sim.met), sim.orbit.closed ? sim.orbit.period : 7200) : null;
   return { current, plan, partner };
 }
 
@@ -282,11 +295,33 @@ const clock = new Clock();
 
 function frame(): void {
   requestAnimationFrame(frame);
-  update(Math.min(clock.getDelta(), 0.05));
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (display.hidden && window.innerWidth && window.innerHeight) update(dt);
 }
 
 function update(dt: number): void {
-  for (const cmd of input.drain()) command(cmd);
+  for (const cmd of input.drain()) {
+    const previous = mode;
+    command(cmd);
+    if (mode !== previous || cmd === 'restart' || cmd === 'menu') break;
+  }
+  // Give the busy screen one painted frame (for both keyboard and mouse launches)
+  // and let Escape cancel before computing the nominal trajectory.
+  if (pendingLaunch) {
+    if (!pendingLaunch.ready) {
+      pendingLaunch.ready = true;
+    } else {
+      const launch = pendingLaunch.chapter;
+      pendingLaunch = null;
+      try {
+        startChapter(launch, nominal.start(launch));
+      } catch (e) {
+        openMenu();
+        notify('NOMINAL TRAJECTORY FAILED — SEE CONSOLE', 'warn');
+        console.error(e);
+      }
+    }
+  }
   if (mode === 'flying') fly(dt);
   else if (mode === 'menu') rig.az += dt * 0.04; // a slow orbit behind the title
   paths = predict();
@@ -317,16 +352,33 @@ function render(dt: number): void {
   });
   const ship = sim.ship;
   const lowFuel = mode === 'flying' && ship.firing && ship.fuelFraction < 0.06;
-  audio.update(ship.firing, ship.throttle, Math.min(1, ship.stage.thrust / 1e6), lowFuel || !!cue?.alarm);
+  audio.update(mode === 'flying' && ship.firing, ship.throttle, Math.min(1, ship.stage.thrust / 1e6), lowFuel || !!cue?.alarm);
   if (mode === 'flying' && sim.translation && (sim.translation.x || sim.translation.y || sim.translation.z)) audio.rcs();
   stage.render();
 }
 
 // --- boot -----------------------------------------------------------------------
 
-sim.restore(launchSnapshot());
-openMenu();
-frame();
+const display = document.getElementById('display')!;
+stage.canvas.addEventListener('webglcontextlost', () => {
+  audio.reset();
+  mapView.cancelDrag();
+  display.textContent = 'DISPLAY LOST · FLIGHT PAUSED · WAITING FOR WEBGL';
+  display.hidden = false;
+});
+stage.canvas.addEventListener('webglcontextrestored', () => {
+  input.reset();
+  display.hidden = true;
+});
+
+if (stage.renderer) {
+  sim.restore(launchSnapshot());
+  openMenu();
+  frame();
+} else {
+  display.textContent = 'WEBGL 2 UNAVAILABLE · ENABLE HARDWARE ACCELERATION AND RELOAD';
+  display.hidden = false;
+}
 
 if (import.meta.env.DEV) {
   // Test harness: drive the loop directly when rAF is throttled.

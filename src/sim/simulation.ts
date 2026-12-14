@@ -186,12 +186,12 @@ export class Simulation {
   step(realDt: number): void {
     if (this.outcome) return;
     const ship = this.ship;
+    ship.rcsCommand.set(this.translation.x, this.translation.y, this.translation.z);
     this.warp = Math.min(this.warp, this.maxWarp);
     let simDt = realDt * this.warp;
     if (this.warpUntil !== null) simDt = Math.min(simDt, Math.max(0, this.warpUntil - this.met));
 
     this.stepAttitude(ship, realDt, simDt);
-    ship.rcsCommand.set(this.translation.x, this.translation.y, this.translation.z);
     this.anchorOther(); // before MET moves: the partner's conic is anchored at "now"
 
     if (ship.landedSite) {
@@ -258,16 +258,14 @@ export class Simulation {
   private stepNumeric(simDt: number): void {
     const ship = this.ship;
     this.rails = null;
-    const inAir = this.primary.atmosphere > 0;
-    const maxStep = inAir ? 0.25 : 0.5;
+    const maxStep = this.primary.atmosphere > 0 ? 0.25 : 0.5;
     const steps = Math.max(1, Math.ceil(simDt / maxStep));
     const h = simDt / steps;
     for (let i = 0; i < steps && !this.outcome; i++) {
       this.updateChutes(ship);
-      const engine = ship.thrustAccel;
-      const push = engine.clone().add(ship.rcsAccel);
-      const aero = inAir ? this.aero(ship) : null;
       const mass = ship.mass;
+      const push = ship.fireThrusters(h);
+      const aero = this.primary.atmosphere > 0 ? this.aero(ship) : null;
       const extra = aero ? (p: Vector3, v: Vector3) => aeroAccel(p, v, mass, aero).add(push) : () => push;
       if (aero) {
         const a = aeroAccel(ship.position, ship.velocity, mass, aero).add(push);
@@ -277,8 +275,6 @@ export class Simulation {
         this.gLoad = push.length() / G0;
       }
       rk4Step(ship.position, ship.velocity, h, extra, this.primary.mu);
-      ship.burnDv.addScaledVector(engine, h);
-      ship.consume(h);
       this.met += h;
       if (ship.position.length() <= this.primary.radius) {
         this.contact();

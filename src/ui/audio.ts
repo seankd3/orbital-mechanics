@@ -1,3 +1,5 @@
+import type { Tone } from '../sim/simulation';
+
 /** A voice line asked for this long ago (ms, real time) is no longer news: skip it. */
 const VOICE_STALE_MS = 8_000;
 
@@ -16,13 +18,21 @@ export class Audio {
   private lastRcs = 0;
   private voiceGain!: GainNode;
   private readonly clips = new Map<string, Promise<AudioBuffer | null>>();
-  private voiceQueue: Promise<void> = Promise.resolve();
+  private voiceQueue = { tail: Promise.resolve() };
+  private speaking: AudioBufferSourceNode | null = null;
 
   /** Must be called from a user gesture (autoplay policy). */
   init(): void {
-    if (this.ctx) return;
-    const ctx = new AudioContext();
-    this.ctx = ctx;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+      return;
+    }
+    try {
+      this.ctx = new AudioContext();
+    } catch {
+      return; // captions still work without a playback device
+    }
+    const ctx = this.ctx;
     this.master = ctx.createGain();
     this.master.gain.value = 0.45;
     this.master.connect(ctx.destination);
@@ -84,21 +94,48 @@ export class Audio {
    * behind the one playing, and one that waited too long (time warp) is
    * dropped rather than played late.
    */
-  voice(id: string): void {
-    if (!this.ctx) return;
+  voice(id: string, text: string, tone: Tone): void {
     const asked = performance.now();
-    const clip = this.clip(id);
-    this.voiceQueue = this.voiceQueue.then(async () => {
+    const clip = this.ctx ? this.clip(id) : null;
+    const queue = this.voiceQueue;
+    queue.tail = queue.tail.then(async () => {
       const buffer = await clip;
-      if (!buffer || !this.ctx || performance.now() - asked > VOICE_STALE_MS) return;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buffer;
-      src.connect(this.voiceGain);
-      await new Promise<void>((done) => {
-        src.onended = () => done();
-        src.start();
-      });
+      if (queue !== this.voiceQueue || performance.now() - asked > VOICE_STALE_MS) return;
+      const caption = document.getElementById('caption')!;
+      caption.className = `toast ${tone}`;
+      caption.textContent = text;
+      if (buffer && this.ctx?.state === 'running') {
+        const src = this.ctx.createBufferSource();
+        this.speaking = src;
+        src.buffer = buffer;
+        src.connect(this.voiceGain);
+        await new Promise<void>((done) => {
+          src.onended = () => done();
+          src.start();
+        });
+      } else {
+        // A silent browser still gets each line, including over the debrief.
+        await new Promise((done) => setTimeout(done, 3200));
+      }
+      if (queue === this.voiceQueue) {
+        this.speaking = null;
+        caption.textContent = '';
+      }
     });
+  }
+
+  /** Detach pending decodes as well as the currently playing line. */
+  reset(): void {
+    this.voiceQueue = { tail: Promise.resolve() };
+    this.speaking?.stop();
+    this.speaking = null;
+    document.getElementById('caption')!.textContent = '';
+    this.stopAlarm();
+    if (this.ctx) {
+      const t = this.ctx.currentTime;
+      this.engine.gain.cancelScheduledValues(t);
+      this.engine.gain.setValueAtTime(0, t);
+    }
   }
 
   private clip(id: string): Promise<AudioBuffer | null> {
@@ -107,7 +144,10 @@ export class Audio {
       clip = fetch(`${import.meta.env.BASE_URL}audio/apollo11/${id}.mp3`)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status}`))))
         .then((data) => this.ctx!.decodeAudioData(data))
-        .catch(() => null); // missing audio never stops the flight
+        .catch(() => {
+          this.clips.delete(id); // allow a retry on the next flight
+          return null;
+        });
       this.clips.set(id, clip);
     }
     return clip;
@@ -121,7 +161,10 @@ export class Audio {
   /** Soft confirmation blip for good events. */
   chime(): void {
     this.tone(1320, 0.08, 0.04);
-    setTimeout(() => this.tone(1760, 0.1, 0.035), 90);
+    const queue = this.voiceQueue;
+    setTimeout(() => {
+      if (queue === this.voiceQueue) this.tone(1760, 0.1, 0.035);
+    }, 90);
   }
 
   private tone(freq: number, seconds: number, level: number): void {

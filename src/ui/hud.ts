@@ -49,6 +49,10 @@ export class Hud {
   private revealAt = 0;
   onTransmission: (() => void) | null = null;
 
+  reset(): void {
+    this.lastCall = '';
+  }
+
   update(sim: Simulation, d: Director | null, view: { map: boolean; hold: boolean; plan: Arc[] | null }): void {
     $('met').textContent = met(sim.met);
     $('chapter').textContent = d ? `CH ${CHAPTERS.indexOf(d.chapter) + 1} · ${d.chapter.title}` : '';

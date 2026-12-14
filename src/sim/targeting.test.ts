@@ -133,6 +133,16 @@ describe('trans-Earth injection', () => {
 });
 
 describe('rendezvous', () => {
+  it('rejects an escape trajectory without searching for an infinite number of windows', () => {
+    const sim = parkingOrbit();
+    const target = stateOf(sim.csm, sim.primary, 0);
+    sim.lm.velocity.multiplyScalar(1.5);
+    const escape = stateOf(sim.lm, sim.primary, 0);
+    expect(solveIntercept(escape, target, 2400)).toBeNull();
+    expect(solveTei(escape, engineOf(sim.csm))).toBeNull();
+    expect(solveTli(escape, engineOf(sim.csm))).toBeNull();
+  });
+
   it('intercepts the CSM from the LM insertion orbit and brakes close aboard', () => {
     const sim = new Simulation();
     const csm = lunarOrbit(TARGET.lunarOrbit, TARGET.lunarOrbit, -0.5); // clockwise: ahead
